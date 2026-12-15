@@ -6,10 +6,15 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS products (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     price NUMERIC(12, 2) NOT NULL CHECK (price > 0),
     stock INTEGER NOT NULL CHECK (stock >= 0),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE products ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE products ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS product_name_locks (
     normalized_name TEXT PRIMARY KEY
@@ -115,19 +120,29 @@ $$;
 INSERT INTO users (name) VALUES ('Avery Chen'), ('Jordan Rivera')
 ON CONFLICT (name) DO NOTHING;
 
-INSERT INTO products (name, price, stock)
-SELECT seed.name, seed.price, seed.stock
+INSERT INTO products (name, description, price, stock)
+SELECT seed.name, seed.description, seed.price, seed.stock
 FROM (VALUES
-    ('Studio mug', 18.00, 24),
-    ('Linen tote', 32.00, 18),
-    ('Desk planter', 26.50, 12),
-    ('Weekly planner', 14.00, 35)
-) AS seed(name, price, stock)
+    ('Studio mug', 'A handmade ceramic mug with a comfortable handle, ideal for coffee or tea.', 18.00, 24),
+    ('Linen tote', 'A lightweight reusable linen bag for everyday errands and essentials.', 32.00, 18),
+    ('Desk planter', 'A compact planter that brings a touch of greenery to your desk or shelf.', 26.50, 12),
+    ('Weekly planner', 'A simple weekly planner to organize tasks, notes, and priorities.', 14.00, 35)
+) AS seed(name, description, price, stock)
 WHERE NOT EXISTS (
     SELECT 1 FROM products
     WHERE LOWER(BTRIM(products.name)) = LOWER(BTRIM(seed.name))
 )
 ON CONFLICT DO NOTHING;
+
+UPDATE products AS product
+SET description = seed.description
+FROM (VALUES
+    ('Studio mug', 'A handmade ceramic mug with a comfortable handle, ideal for coffee or tea.'),
+    ('Linen tote', 'A lightweight reusable linen bag for everyday errands and essentials.'),
+    ('Desk planter', 'A compact planter that brings a touch of greenery to your desk or shelf.'),
+    ('Weekly planner', 'A simple weekly planner to organize tasks, notes, and priorities.')
+) AS seed(name, description)
+WHERE product.name = seed.name AND product.description = '';
 
 INSERT INTO product_name_locks (normalized_name)
 SELECT DISTINCT LOWER(BTRIM(name))

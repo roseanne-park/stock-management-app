@@ -79,7 +79,7 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.db.QueryContext(r.Context(), "SELECT id, name, price, stock FROM products ORDER BY name")
+	rows, err := h.db.QueryContext(r.Context(), "SELECT id, name, description, price, stock FROM products ORDER BY name")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "unable to list products")
 		return
@@ -88,7 +88,7 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 	products := []Product{}
 	for rows.Next() {
 		var product Product
-		if err := rows.Scan(&product.ID, &product.Name, &product.Price, &product.Stock); err != nil {
+		if err := rows.Scan(&product.ID, &product.Name, &product.Description, &product.Price, &product.Stock); err != nil {
 			writeError(w, http.StatusInternalServerError, "unable to read products")
 			return
 		}
@@ -110,6 +110,7 @@ func (h *Handler) createProduct(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	input.Description = strings.TrimSpace(input.Description)
 	tx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "unable to start product transaction")
@@ -133,9 +134,9 @@ func (h *Handler) createProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = tx.QueryRowContext(r.Context(),
-		"INSERT INTO products (name, price, stock) VALUES ($1, $2, $3) RETURNING id, name, price, stock",
-		strings.TrimSpace(input.Name), input.Price, input.Stock,
-	).Scan(&input.ID, &input.Name, &input.Price, &input.Stock)
+		"INSERT INTO products (name, description, price, stock) VALUES ($1, $2, $3, $4) RETURNING id, name, description, price, stock",
+		strings.TrimSpace(input.Name), input.Description, input.Price, input.Stock,
+	).Scan(&input.ID, &input.Name, &input.Description, &input.Price, &input.Stock)
 	if err != nil {
 		if isDuplicateProductName(err) {
 			writeAPIError(w, http.StatusConflict, "PRODUCT_NAME_EXISTS", "a product with this name already exists", nil)
@@ -162,8 +163,8 @@ func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	var product Product
 	err := h.db.QueryRowContext(r.Context(),
-		"SELECT id, name, price, stock FROM products WHERE id = $1", id,
-	).Scan(&product.ID, &product.Name, &product.Price, &product.Stock)
+		"SELECT id, name, description, price, stock FROM products WHERE id = $1", id,
+	).Scan(&product.ID, &product.Name, &product.Description, &product.Price, &product.Stock)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "product not found")
 		return
@@ -188,6 +189,7 @@ func (h *Handler) updateProduct(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	input.Description = strings.TrimSpace(input.Description)
 	tx, err := h.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "unable to start product transaction")
@@ -211,9 +213,9 @@ func (h *Handler) updateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = tx.QueryRowContext(r.Context(),
-		"UPDATE products SET name = $1, price = $2, stock = $3 WHERE id = $4 RETURNING id, name, price, stock",
-		strings.TrimSpace(input.Name), input.Price, input.Stock, id,
-	).Scan(&input.ID, &input.Name, &input.Price, &input.Stock)
+		"UPDATE products SET name = $1, description = $2, price = $3, stock = $4, updated_at = NOW() WHERE id = $5 RETURNING id, name, description, price, stock",
+		strings.TrimSpace(input.Name), input.Description, input.Price, input.Stock, id,
+	).Scan(&input.ID, &input.Name, &input.Description, &input.Price, &input.Stock)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "product not found")
 		return
@@ -256,10 +258,10 @@ func (h *Handler) restockProduct(w http.ResponseWriter, r *http.Request) {
 	var product Product
 	err := h.db.QueryRowContext(r.Context(),
 		`UPDATE products
-		SET stock = stock + $1
+		SET stock = stock + $1, updated_at = NOW()
 		WHERE id = $2 AND stock <= 2147483647 - $1
-		RETURNING id, name, price, stock`, input.Quantity, id,
-	).Scan(&product.ID, &product.Name, &product.Price, &product.Stock)
+		RETURNING id, name, description, price, stock`, input.Quantity, id,
+	).Scan(&product.ID, &product.Name, &product.Description, &product.Price, &product.Stock)
 	if errors.Is(err, sql.ErrNoRows) {
 		var exists bool
 		if checkErr := h.db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM products WHERE id = $1)", id).Scan(&exists); checkErr != nil {
@@ -423,7 +425,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := tx.QueryContext(r.Context(),
-		"SELECT id, name, price, stock FROM products WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+		"SELECT id, name, description, price, stock FROM products WHERE id = ANY($1) ORDER BY id FOR UPDATE",
 		pq.Array(productIDs),
 	)
 	if err != nil {
@@ -433,7 +435,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	lockedProducts := make(map[int64]Product, len(productIDs))
 	for rows.Next() {
 		var product Product
-		if err := rows.Scan(&product.ID, &product.Name, &product.Price, &product.Stock); err != nil {
+		if err := rows.Scan(&product.ID, &product.Name, &product.Description, &product.Price, &product.Stock); err != nil {
 			rows.Close()
 			writeError(w, http.StatusInternalServerError, "unable to read locked product stock")
 			return
@@ -469,7 +471,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 		quantity := quantities[productID]
 		var updatedID int64
 		err := tx.QueryRowContext(r.Context(),
-			"UPDATE products SET stock = stock - $1 WHERE id = $2 AND stock >= $1 RETURNING id",
+			"UPDATE products SET stock = stock - $1, updated_at = NOW() WHERE id = $2 AND stock >= $1 RETURNING id",
 			quantity, productID,
 		).Scan(&updatedID)
 		if err != nil {
@@ -573,7 +575,7 @@ func (h *Handler) cancelOrder(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 
 	for _, item := range items {
-		if _, err := tx.ExecContext(r.Context(), "UPDATE products SET stock = stock + $1 WHERE id = $2", item.quantity, item.productID); err != nil {
+		if _, err := tx.ExecContext(r.Context(), "UPDATE products SET stock = stock + $1, updated_at = NOW() WHERE id = $2", item.quantity, item.productID); err != nil {
 			writeError(w, http.StatusInternalServerError, "unable to restore product stock")
 			return
 		}
@@ -647,6 +649,9 @@ func (h *Handler) loadOrder(r *http.Request, id int64) (Order, error) {
 func validateProduct(product Product) error {
 	if strings.TrimSpace(product.Name) == "" {
 		return errors.New("name is required")
+	}
+	if len([]rune(product.Description)) > 500 {
+		return errors.New("description must be 500 characters or fewer")
 	}
 	if product.Price <= 0 {
 		return errors.New("price must be greater than zero")

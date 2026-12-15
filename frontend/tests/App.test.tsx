@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import App, { formatCurrency } from "../src/App";
 import { api } from "../src/api";
 
@@ -18,8 +18,8 @@ jest.mock("../src/api", () => ({
 const mockedApi = jest.mocked(api);
 const users = [{ id: 1, name: "Avery Chen" }];
 const products = [
-  { id: 1, name: "Studio mug", price: 18, stock: 7 },
-  { id: 2, name: "Linen tote", price: 24, stock: 0 },
+  { id: 1, name: "Studio mug", description: "Handmade ceramic mug", price: 18, stock: 7 },
+  { id: 2, name: "Linen tote", description: "", price: 24, stock: 0 },
 ];
 const orders = [{
   id: 12,
@@ -43,6 +43,67 @@ test("formats prices as US dollars", () => {
   expect(formatCurrency(18)).toBe("$18.00");
 });
 
+test("automatically dismisses feedback after one second", async () => {
+  mockedApi.restockProduct.mockResolvedValue(products[0]);
+  mockedApi.products
+    .mockResolvedValueOnce(products)
+    .mockResolvedValueOnce(products);
+  render(<App />);
+  await screen.findByText("Studio mug");
+  jest.useFakeTimers();
+
+  fireEvent.click(screen.getByRole("button", { name: "Restock Studio mug" }));
+  fireEvent.change(screen.getByLabelText("Quantity to add"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add stock" }));
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(screen.getByText("Product restocked.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dismiss message" })).not.toBeInTheDocument();
+  act(() => jest.advanceTimersByTime(1000));
+  expect(screen.queryByText("Product restocked.")).not.toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test("shows product descriptions in the catalog", async () => {
+  render(<App />);
+  expect(await screen.findByText("Handmade ceramic mug")).toBeInTheDocument();
+});
+
+test("filters the catalog by product name or description", async () => {
+  render(<App />);
+  await screen.findByText("Studio mug");
+  fireEvent.change(screen.getByLabelText("Search products"), { target: { value: "ceramic" } });
+
+  expect(screen.getByText("Studio mug")).toBeInTheDocument();
+  expect(screen.queryByText("Linen tote")).not.toBeInTheDocument();
+});
+
+test("submits and clears an optional product description", async () => {
+  mockedApi.createProduct.mockResolvedValue({
+    id: 3, name: "Desk lamp", description: "A warm reading light", price: 42, stock: 4,
+  });
+  render(<App />);
+  await screen.findByText("Studio mug");
+  fireEvent.click(screen.getByRole("button", { name: "Add product" }));
+  fireEvent.change(screen.getByLabelText("Product name"), { target: { value: "Desk lamp" } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "A warm reading light" } });
+  fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "42" } });
+  fireEvent.change(screen.getByLabelText("Starting stock"), { target: { value: "4" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create product" }));
+
+  await waitFor(() => expect(mockedApi.createProduct).toHaveBeenCalledWith({
+    name: "Desk lamp",
+    description: "A warm reading light",
+    price: 42,
+    stock: 4,
+  }));
+  expect(await screen.findByText("Product created.")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Add a product" })).not.toBeInTheDocument();
+});
+
 test("places an order and refreshes the product catalog", async () => {
   mockedApi.createOrder.mockResolvedValue(orders[0]);
   mockedApi.products
@@ -51,7 +112,8 @@ test("places an order and refreshes the product catalog", async () => {
   render(<App />);
 
   await screen.findByText("Studio mug");
-  fireEvent.change(screen.getByLabelText("Quantity of Studio mug"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: /add to order/i }));
+  fireEvent.click(screen.getByRole("button", { name: /add to order/i }));
   fireEvent.click(screen.getByRole("button", { name: /place order/i }));
 
   await waitFor(() => expect(mockedApi.createOrder).toHaveBeenCalledWith(1, [
@@ -59,8 +121,8 @@ test("places an order and refreshes the product catalog", async () => {
   ], expect.any(String)));
   await screen.findByText(/stock has been updated/i);
   expect(mockedApi.products).toHaveBeenCalledTimes(2);
-  expect(await screen.findByText("5 in stock")).toBeInTheDocument();
-  expect(screen.getByLabelText("Quantity of Linen tote")).toBeDisabled();
+  expect(await screen.findByText("Stock: 5")).toBeInTheDocument();
+  expect(screen.getByText("Unavailable").closest("button")).toBeDisabled();
 });
 
 test("shows backend stock errors and does not submit an empty order", async () => {
@@ -71,11 +133,13 @@ test("shows backend stock errors and does not submit an empty order", async () =
   fireEvent.click(screen.getByRole("button", { name: /place order/i }));
   expect(mockedApi.createOrder).not.toHaveBeenCalled();
 
-  fireEvent.change(screen.getByLabelText("Quantity of Studio mug"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: /add to order/i }));
   fireEvent.click(screen.getByRole("button", { name: /place order/i }));
-  const alert = await screen.findByRole("alert");
+  const alert = await screen.findByRole("alertdialog");
   expect(alert).toHaveTextContent("Insufficient stock for Studio mug");
   expect(alert).toHaveClass("feedback-centered", "feedback-error");
+  expect(alert).toHaveAttribute("aria-modal", "true");
+  expect(document.querySelector(".page-shell")).toHaveAttribute("inert");
 });
 
 test("reuses the order idempotency key when retrying an ambiguous request", async () => {
@@ -84,14 +148,52 @@ test("reuses the order idempotency key when retrying an ambiguous request", asyn
     .mockResolvedValueOnce(orders[0]);
   render(<App />);
   await screen.findByText("Studio mug");
-  fireEvent.change(screen.getByLabelText("Quantity of Studio mug"), { target: { value: "1" } });
+  jest.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole("button", { name: /add to order/i }));
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Network timeout");
+    expect(screen.getByRole("alertdialog")).toHaveFocus();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockedApi.createOrder).toHaveBeenCalledTimes(2);
+    expect(mockedApi.createOrder.mock.calls[0][2]).toBe(mockedApi.createOrder.mock.calls[1][2]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("disables order submission while the request is in flight", async () => {
+  let finishOrder: ((order: typeof orders[0]) => void) | undefined;
+  mockedApi.createOrder.mockImplementation(() => new Promise((resolve) => {
+    finishOrder = resolve;
+  }));
+  render(<App />);
+  await screen.findByText("Studio mug");
+  fireEvent.click(screen.getByRole("button", { name: /add to order/i }));
 
   fireEvent.click(screen.getByRole("button", { name: /place order/i }));
-  await screen.findByRole("alert");
-  fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+  const pendingButton = await screen.findByRole("button", { name: /processing order/i });
+  expect(pendingButton).toBeDisabled();
+  fireEvent.click(pendingButton);
+  expect(mockedApi.createOrder).toHaveBeenCalledTimes(1);
 
-  await waitFor(() => expect(mockedApi.createOrder).toHaveBeenCalledTimes(2));
-  expect(mockedApi.createOrder.mock.calls[0][2]).toBe(mockedApi.createOrder.mock.calls[1][2]);
+  finishOrder?.(orders[0]);
+  await screen.findByText(/stock has been updated/i);
 });
 
 test("restocks by adding a positive quantity instead of replacing existing stock", async () => {
@@ -101,22 +203,23 @@ test("restocks by adding a positive quantity instead of replacing existing stock
     .mockResolvedValueOnce([{ ...products[0], stock: 12 }, products[1]]);
   render(<App />);
   await screen.findByText("Studio mug");
-  fireEvent.click(screen.getAllByRole("button", { name: "Restock" })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Restock Studio mug" }));
   fireEvent.change(screen.getByLabelText("Quantity to add"), { target: { value: "5" } });
   fireEvent.click(screen.getByRole("button", { name: "Add stock" }));
 
   await screen.findByText("Product restocked.");
   expect(mockedApi.restockProduct).toHaveBeenCalledWith(1, 5);
-  expect(await screen.findByText("12 in stock")).toBeInTheDocument();
+  expect(await screen.findByText("Stock: 12")).toBeInTheDocument();
 });
 
 test("blocks a duplicate product name before sending the request", async () => {
   render(<App />);
   await screen.findByText("Studio mug");
+  fireEvent.click(screen.getByRole("button", { name: "Add product" }));
   fireEvent.change(screen.getByLabelText("Product name"), { target: { value: "  studio MUG " } });
   fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "18" } });
   fireEvent.change(screen.getByLabelText("Starting stock"), { target: { value: "5" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add product" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create product" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("A product with this name already exists.");
   expect(mockedApi.createProduct).not.toHaveBeenCalled();
@@ -136,16 +239,16 @@ test("shows order details and prevents repeat cancellation while pending", async
   }));
   render(<App />);
 
-  await screen.findByText("Order #12");
+  await screen.findByText("#12");
   fireEvent.click(screen.getByRole("button", { name: "Details" }));
-  expect(screen.getByText(/× 2/)).toBeInTheDocument();
+  expect(screen.getByText(/2 ×/)).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Cancel order" }));
-  expect(screen.getByRole("button", { name: "Cancelling…" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Cancelling..." })).toBeDisabled();
   finishCancellation?.(cancelledOrder);
   await screen.findByText(/stock restored/i);
   expect(mockedApi.cancelOrder).toHaveBeenCalledTimes(1);
   expect(await screen.findByText("CANCELLED")).toBeInTheDocument();
-  expect(await screen.findByText("9 in stock")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Cancel order" })).not.toBeInTheDocument();
+  expect(await screen.findByText("Stock: 9")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 });

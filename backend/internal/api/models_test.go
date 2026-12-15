@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAggregateItemsCombinesDuplicateProducts(t *testing.T) {
 	got, err := aggregateItems([]OrderItemInput{
@@ -46,6 +49,11 @@ func TestValidateProduct(t *testing.T) {
 		if err := validateProduct(product); err == nil {
 			t.Fatalf("invalid product accepted: %#v", product)
 		}
+	}
+	if err := validateProduct(Product{
+		Name: "Mug", Description: strings.Repeat("a", 501), Price: 1, Stock: 1,
+	}); err == nil {
+		t.Fatal("description longer than 500 characters should be rejected")
 	}
 }
 

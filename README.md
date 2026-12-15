@@ -83,12 +83,12 @@ curl http://localhost:8080/products
 # Add a product
 curl -X POST http://localhost:8080/products \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Desk lamp","price":42.50,"stock":10}'
+  -d '{"name":"Desk lamp","description":"An adjustable lamp for a focused, comfortable workspace.","price":42.50,"stock":10}'
 
 # Update product details and stock
 curl -X PUT http://localhost:8080/products/1 \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Studio mug","price":18,"stock":24}'
+  -d '{"name":"Studio mug","description":"A handmade ceramic mug with a comfortable handle, ideal for coffee or tea.","price":18,"stock":24}'
 
 # Create an order (deducts stock transactionally; retain the key when retrying)
 curl -X POST http://localhost:8080/orders \
@@ -115,10 +115,10 @@ curl -X POST http://localhost:8080/orders/1/cancel
 | --- | --- | --- |
 | GET | `/health` | Health check |
 | GET | `/users` | List seeded users |
-| GET | `/products` | List products and current stock |
+| GET | `/products` | List products, descriptions, and current stock |
 | POST | `/products` | Create product |
 | GET | `/products/{id}` | Product detail |
-| PUT | `/products/{id}` | Update product name, price, and stock |
+| PUT | `/products/{id}` | Update product name, description, price, and stock |
 | POST | `/products/{id}/restock` | Add a positive stock quantity |
 | GET | `/orders` | List orders with items and totals |
 | POST | `/orders` | Create order and reserve stock |

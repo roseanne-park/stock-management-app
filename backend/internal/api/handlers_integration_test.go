@@ -155,7 +155,7 @@ func TestPostgresOrderTransactionsAndConcurrency(t *testing.T) {
 	t.Run("product names are unique regardless of case or request concurrency", func(t *testing.T) {
 		name := fmt.Sprintf("same-name-%d", suffix)
 		first := perform(http.MethodPost, "/products", "", map[string]any{
-			"name": name, "price": 10, "stock": 2,
+			"name": name, "description": "A test product description.", "price": 10, "stock": 2,
 		})
 		if first.Code != http.StatusCreated {
 			t.Fatalf("create first product: expected 201, got %d: %s", first.Code, first.Body)
@@ -163,6 +163,9 @@ func TestPostgresOrderTransactionsAndConcurrency(t *testing.T) {
 		var firstProduct Product
 		if err := json.Unmarshal(first.Body.Bytes(), &firstProduct); err != nil {
 			t.Fatalf("decode first product: %v", err)
+		}
+		if firstProduct.Description != "A test product description." {
+			t.Fatalf("product description was not saved: %q", firstProduct.Description)
 		}
 		productIDs = append(productIDs, firstProduct.ID)
 
@@ -309,11 +312,11 @@ func TestPostgresOrderTransactionsAndConcurrency(t *testing.T) {
 	})
 
 	t.Run("concurrent orders cannot oversell", func(t *testing.T) {
-		productID := createProduct("concurrent-order", 5)
-		input := createRequest(OrderItemInput{ProductID: productID, Quantity: 4})
-		statuses := make(chan int, 2)
+		productID := createProduct("concurrent-order", 2)
+		input := createRequest(OrderItemInput{ProductID: productID, Quantity: 1})
+		statuses := make(chan int, 5)
 		var wait sync.WaitGroup
-		for i := 0; i < 2; i++ {
+		for i := 0; i < 5; i++ {
 			wait.Add(1)
 			go func(index int) {
 				defer wait.Done()
@@ -333,8 +336,8 @@ func TestPostgresOrderTransactionsAndConcurrency(t *testing.T) {
 				t.Fatalf("unexpected concurrent response status: %d", status)
 			}
 		}
-		if created != 1 || rejected != 1 || readStock(productID) != 1 {
-			t.Fatalf("expected one successful order and stock 1; created=%d rejected=%d stock=%d", created, rejected, readStock(productID))
+		if created != 2 || rejected != 3 || readStock(productID) != 0 {
+			t.Fatalf("expected two successful orders and stock 0; created=%d rejected=%d stock=%d", created, rejected, readStock(productID))
 		}
 	})
 
