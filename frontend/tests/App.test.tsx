@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import App, { formatCurrency } from "../src/App";
+import App from "../src/App";
 import { api } from "../src/api";
+import { formatCurrency } from "../src/utils/formatCurrency";
 
 jest.mock("../src/api", () => ({
   api: {

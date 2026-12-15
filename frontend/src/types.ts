@@ -11,6 +11,8 @@ export interface Product {
   stock: number;
 }
 
+export type Basket = Record<number, number>;
+
 export interface OrderItem {
   product_id: number;
   product_name: string;

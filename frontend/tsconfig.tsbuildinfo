@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./tests/app.test.tsx","./tests/setup.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/appheader.tsx","./src/components/feedbackdialog.tsx","./src/components/ordercart.tsx","./src/components/orderhistory.tsx","./src/components/productcatalog.tsx","./src/components/productdialog.tsx","./src/utils/createidempotencykey.ts","./src/utils/formatcurrency.ts","./tests/app.test.tsx","./tests/setup.ts"],"version":"5.9.3"}

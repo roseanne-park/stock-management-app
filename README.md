@@ -14,6 +14,12 @@ Open the frontend at [http://localhost:5173](http://localhost:5173). The API is 
 
 The database automatically creates its schema and seeds two users and four products on first startup. Seeded users: Avery Chen and Jordan Rivera. To stop the app, press `Ctrl+C`; use `docker compose down -v` only when you also want to remove persisted database data.
 
+## Code organization
+
+The React screen composes reusable components for the header, product catalog, order cart, order history, and product/feedback dialogs. Shared UI types and formatting/idempotency helpers live in `frontend/src/types.ts` and `frontend/src/utils`.
+
+The Go HTTP handler delegates user, product, and order operations to composed services in `backend/internal/api/services.go`. Services own the database operations and transaction boundaries; handlers validate and translate HTTP requests and responses. This uses Go composition and interfaces rather than class inheritance.
+
 ## Run locally
 
 Requirements: Go 1.23+, Node.js 22+, npm, and PostgreSQL 16+.
