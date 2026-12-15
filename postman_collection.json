@@ -1,0 +1,403 @@
+{
+  "info": {
+    "_postman_id": "d93084d9-8193-4f3e-83c5-d050c5a02af3",
+    "name": "Toko JPT Stock Management API",
+    "description": "Requests for the Toko JPT Go API. Start the app with `docker compose up --build` and keep baseUrl pointed at the API. Product creation, order creation, and cancellation modify persistent database data. The API has no product-delete endpoint.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "userId",
+      "value": "1"
+    },
+    {
+      "key": "productId",
+      "value": "1"
+    },
+    {
+      "key": "productStock",
+      "value": ""
+    },
+    {
+      "key": "newProductName",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "idempotencyProductId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health",
+        "description": "Check that the API is responding."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('API is healthy', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().status).to.eql('ok');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "List users",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/users",
+        "description": "Fetch users and select Avery Chen as the default order customer when present."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Users are returned', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const users = pm.response.json();",
+              "  pm.expect(users).to.be.an('array');",
+              "  const defaultUser = users.find(function (user) { return user.name === 'Avery Chen'; });",
+              "  if (defaultUser) pm.collectionVariables.set('userId', String(defaultUser.id));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "List products",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/products",
+        "description": "Fetch products and save the default Studio mug ID for the product requests."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Products are returned', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const products = pm.response.json();",
+              "  pm.expect(products).to.be.an('array');",
+              "  const defaultProduct = products.find(function (product) { return product.name === 'Studio mug'; });",
+              "  if (defaultProduct) pm.collectionVariables.set('productId', String(defaultProduct.id));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Create product",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const name = 'Postman Product ' + new Date().toISOString();",
+              "pm.collectionVariables.set('newProductName', name);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Product is created', function () {",
+              "  pm.response.to.have.status(201);",
+              "  const product = pm.response.json();",
+              "  pm.collectionVariables.set('productId', String(product.id));",
+              "  pm.collectionVariables.set('productStock', String(product.stock));",
+              "  pm.expect(product.name).to.eql(pm.collectionVariables.get('newProductName'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"{{newProductName}}\",\n  \"description\": \"A sample product created from Postman.\",\n  \"price\": 12.5,\n  \"stock\": 5\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/products",
+        "description": "Creates a persistent product with a unique timestamped name."
+      },
+      "response": []
+    },
+    {
+      "name": "Get product",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/products/{{productId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Product is found', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const product = pm.response.json();",
+              "  pm.collectionVariables.set('productStock', String(product.stock));",
+              "  pm.expect(product.id).to.eql(Number(pm.collectionVariables.get('productId')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Update product",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"{{newProductName}}\",\n  \"description\": \"Updated through the Postman collection.\",\n  \"price\": 14.5,\n  \"stock\": 5\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/products/{{productId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Product is updated', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const product = pm.response.json();",
+              "  pm.collectionVariables.set('productStock', String(product.stock));",
+              "  pm.expect(product.description).to.eql('Updated through the Postman collection.');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Restock product",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"quantity\": 5\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/products/{{productId}}/restock"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Stock is increased', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const product = pm.response.json();",
+              "  pm.expect(product.stock).to.eql(Number(pm.collectionVariables.get('productStock')) + 5);",
+              "  pm.collectionVariables.set('productStock', String(product.stock));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "List orders",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/orders"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Orders are returned', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json()).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Create order",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const productId = pm.collectionVariables.get('productId');",
+              "if (!pm.collectionVariables.get('idempotencyKey') || pm.collectionVariables.get('idempotencyProductId') !== productId) {",
+              "  pm.collectionVariables.set('idempotencyKey', 'postman-' + pm.variables.replaceIn('{{$guid}}'));",
+              "  pm.collectionVariables.set('idempotencyProductId', productId);",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Order is created or safely replayed', function () {",
+              "  pm.expect([200, 201]).to.include(pm.response.code);",
+              "  const order = pm.response.json();",
+              "  pm.collectionVariables.set('orderId', String(order.id));",
+              "  pm.expect(order.items).to.be.an('array').that.is.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user_id\": {{userId}},\n  \"items\": [\n    {\n      \"product_id\": {{productId}},\n      \"quantity\": 2\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/orders",
+        "description": "The collection retains the idempotency key for safe retries. Change it to create a separate order."
+      },
+      "response": []
+    },
+    {
+      "name": "Get order",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/orders/{{orderId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Order is found', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get('orderId')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Cancel order",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/orders/{{orderId}}/cancel",
+        "description": "Cancels the order and restores its stock. Repeating this request is safe."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Order is cancelled', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "response": []
+    }
+  ]
+}
